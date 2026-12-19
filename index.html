@@ -167,7 +167,7 @@
 
 <script>
 /* Paste the Apps Script web app URL here (ends in /exec) */
-const API_URL = 'https://script.google.com/macros/s/AKfycbxdWdY-zvriTgiE7KsDDLstDdSicO7XfnylijeZx_upE0MbcZNcaKsPIDyGJgqMvYbq/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbz0dn2_j3VGvY-fFnaiiEXR56_vcmz6CPlG94LBi_SeGCB546OhBKK0yNAOk775ERXI/exec';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -259,8 +259,18 @@ function renderHome() {
       <div class="card-h"><h3>My recent checks</h3><button class="ghost" id="rfr">Refresh</button></div>
       <div id="recent" class="recent"></div>
     </section>`;
-  $('#code').onkeydown = e => {
-    if (e.key === 'Enter') { e.preventDefault(); const v = e.target.value; e.target.value = ''; doScan(v, 'SCAN'); }
+  const input = $('#code');
+  let idle = null;
+  input.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); clearTimeout(idle); const v = input.value; input.value = ''; doScan(v, 'SCAN'); }
+  };
+  /* Some scanners do not send Enter: submit when the input goes quiet for 300 ms */
+  input.oninput = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      const v = input.value.trim();
+      if (v.length >= 6) { input.value = ''; doScan(v, 'SCAN'); }
+    }, 300);
   };
   $('#cam').onclick = toggleCam;
   $('#srch').onclick = openSearch;
@@ -411,7 +421,9 @@ async function toggleCam() {
   try {
     qr = new Html5Qrcode('reader');
     const F = Html5QrcodeSupportedFormats;
-    await qr.start({ facingMode:'environment' }, { fps:8, qrbox:{ width:260, height:140 },
+    /* Square scan window, so a QR code is never cut off by a wide rectangle */
+    await qr.start({ facingMode:'environment' }, { fps:10,
+      qrbox:(w, h) => { const s = Math.floor(Math.min(w, h) * 0.75); return { width:s, height:s }; },
       formatsToSupport:[F.QR_CODE, F.CODE_128, F.EAN_13, F.EAN_8, F.UPC_A, F.CODE_39] },
       t => {
         const now = Date.now();
@@ -421,7 +433,8 @@ async function toggleCam() {
       }, () => {});
   } catch (e) {
     box.classList.add('hidden'); qr = null;
-    toast('Camera not available here. Use the device scanner button.', true);
+    const why = /permission|denied|NotAllowed/i.test(String(e && (e.message || e))) ? 'Allow camera access in the browser settings and try again.' : 'Use the scanner device or type the code.';
+    toast('Camera could not start. ' + why, true);
   }
 }
 
@@ -429,15 +442,22 @@ function openSearch() {
   $('#sbox').innerHTML = `<div class="scan-field" style="margin-top:12px">${ICON.search}<input id="sq" style="padding-left:14px" placeholder="Material code or description (2+ letters)" autocomplete="off"></div><div id="sr" class="recent" style="margin-top:10px"></div>`;
   const sq = $('#sq'); sq.focus();
   let timer;
+  let seq = 0;
   sq.oninput = () => {
     clearTimeout(timer);
+    const q = sq.value.trim();
+    if (!q) { $('#sr').innerHTML = ''; return; }
+    $('#sr').innerHTML = '<div class="sub" style="padding:8px 4px">Searching…</div>';
     timer = setTimeout(async () => {
-      const q = sq.value.trim();
-      if (q.length < 2) { $('#sr').innerHTML = ''; return; }
-      const hits = await call('searchMaterials', q).catch(() => []);
-      $('#sr').innerHTML = hits.map(h => `<button class="rec" style="text-align:left;background:#fff;color:var(--ink)" data-c="${esc(h.code)}"><div><div class="code">${esc(h.code)}</div><div class="d">${esc(h.desc)}</div></div><span class="tag">${esc(h.zone)} · ${esc(h.bin)}</span></button>`).join('') || emptyState('No match');
+      const my = ++seq;
+      const hits = await call('searchMaterials', q).catch(() => null);
+      if (my !== seq) return; // a newer keystroke already started a newer search
+      if (hits === null) { $('#sr').innerHTML = emptyState('Could not search. Check your connection and try again.'); return; }
+      const count = hits.length === 60 ? 'First 60 matches. Keep typing to narrow the list.' : `${hits.length} match${hits.length === 1 ? '' : 'es'}`;
+      $('#sr').innerHTML = `<div class="sub" style="padding:0 4px 8px">${esc(count)}</div>` +
+        (hits.map(h => `<button class="rec" style="text-align:left;background:#fff;color:var(--ink)" data-c="${esc(h.code)}"><div><div class="code">${esc(h.code)}</div><div class="d">${esc(h.desc)}</div></div><span class="tag">${esc(h.zone)} · ${esc(h.bin)}</span></button>`).join('') || emptyState('No material matches "' + q + '"'));
       $('#sr').querySelectorAll('[data-c]').forEach(b => b.onclick = () => { $('#sbox').innerHTML = ''; doScan(b.dataset.c, 'SEARCH'); });
-    }, 350);
+    }, 150);
   };
 }
 
