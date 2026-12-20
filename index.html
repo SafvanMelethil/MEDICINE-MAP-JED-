@@ -175,6 +175,7 @@ const ICON = {
   search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
   scan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 011-1h2M17 4h2a1 1 0 011 1v2M20 17v2a1 1 0 01-1 1h-2M7 20H5a1 1 0 01-1-1v-2M7 8v8M11 8v8M15 8v8"/></svg>',
   pencil:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>',
+  plus:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   file:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1565c0" stroke-width="2" stroke-linecap="round"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9z"/><path d="M14 3v6h6"/></svg>',
   upload:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1565c0" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>',
   empty:'<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>'
@@ -305,8 +306,8 @@ async function doScan(raw, method) {
 }
 
 function showMaterial(r) {
-  const m = r.material, c = r.check;
-  const extended = c.status === 'EXTENDED' && c.extType && c.extBin;
+  const m = r.material, c = r.check || {};
+  const exts = r.extensions || [];
   const card = $('#matcard');
   card.classList.remove('hidden');
   card.innerHTML = `
@@ -314,9 +315,9 @@ function showMaterial(r) {
       <div>
         <div class="mat-code">${esc(m.code)}</div>
         <div class="mat-desc">${esc(m.desc)}</div>
-        <div class="mat-meta">EAN ${esc(m.ean || '—')} · Checked by ${esc(c.checkedBy)} · ${esc(c.checkedAt)}${c.changedBy ? ` · Last changed by ${esc(c.changedBy)} · ${esc(c.changedAt)}` : ''}</div>
+        <div class="mat-meta">EAN ${esc(m.ean || '—')} · Checked by ${esc(c.checkedBy || '—')} · ${esc(c.checkedAt || '')}${c.changedBy ? ` · Last changed by ${esc(c.changedBy)} · ${esc(c.changedAt)}` : ''}</div>
       </div>
-      ${pillFor(extended ? 'EXTENDED' : 'CHECKED')}
+      ${pillFor(exts.length ? 'EXTENDED' : 'CHECKED')}
     </div>
     <div class="boxes">
       <div class="loc-box loc-real">
@@ -325,31 +326,30 @@ function showMaterial(r) {
         <div class="small">Storage bin <b>${esc(m.bin || '—')}</b></div>
       </div>
       <div class="loc-box loc-ext">
-        ${extended ? `
-          <div class="row">
-            <div><div class="lbl">Extended location</div>
-              <div class="big">${esc(c.extType)}</div>
-              <div class="small">Storage bin <b>${esc(c.extBin)}</b></div></div>
-            <button class="pencil" id="pen" title="Change extended location">${ICON.pencil}</button>
-          </div>` : `
-          <div class="lbl">Extended location</div>
-          <div class="small" style="margin:8px 0 12px">This material has not been moved.</div>
-          <button id="extBtn">Extend this material</button>`}
+        <div class="row">
+          <div class="lbl">Extended locations${exts.length ? ` (${exts.length})` : ''}</div>
+          <button class="ghost" id="addExt" title="Add an extended location" style="padding:6px 12px">${ICON.plus}<span style="margin-left:4px">Add</span></button>
+        </div>
+        ${exts.length ? exts.map(e => `
+          <div class="row" style="margin-top:12px;padding-top:12px;border-top:1px solid #e5e7eb">
+            <div><div class="big">${esc(e.type)}</div>
+              <div class="small">Storage bin <b>${esc(e.bin)}</b></div></div>
+            <button class="pencil" data-edit="${esc(e.id)}" title="Change this extended location">${ICON.pencil}</button>
+          </div>`).join('') : `<div class="small" style="margin:10px 0 4px">This material has not been moved.</div>`}
       </div>
     </div>
     <div id="xnote"></div>
     <div id="extform" class="extform hidden">
-      <div class="lbl" style="font-size:12px;font-weight:800;color:var(--ink-2);letter-spacing:.06em;text-transform:uppercase">Choose new storage location</div>
+      <div class="lbl" id="xhead" style="font-size:12px;font-weight:800;color:var(--ink-2);letter-spacing:.06em;text-transform:uppercase">Choose storage location</div>
       <label>Storage type<select id="xt"><option value="">Loading…</option></select></label>
       <label>Storage bin<select id="xb" disabled><option value="">Choose a storage type first</option></select></label>
       <div class="actions">
         <button class="ghost" id="xc">Cancel</button>
-        <button class="success" id="xs" disabled>Save extended location</button>
+        <button class="success" id="xs" disabled>Save</button>
       </div>
     </div>`;
-  const pen = $('#pen'), eb = $('#extBtn');
-  if (pen) pen.onclick = () => openExtend(c.extType, c.extBin);
-  if (eb) eb.onclick = () => openExtend('', '');
+  card.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openExtend(exts.find(x => x.id === b.dataset.edit)));
+  $('#addExt').onclick = () => openExtend(null);
 }
 
 async function ensureTypes() {
@@ -357,14 +357,17 @@ async function ensureTypes() {
   return st.types;
 }
 
-async function openExtend(curType, curBin) {
+async function openExtend(e) {
+  st.extEdit = e || null;
   const form = $('#extform'); form.classList.remove('hidden');
+  $('#xhead').textContent = e ? 'Change this extended location' : 'Add an extended location';
   const xt = $('#xt'), xb = $('#xb'), xs = $('#xs');
   xs.disabled = true; xb.disabled = true;
+  xs.textContent = e ? 'Save change' : 'Save extended location';
   const types = await ensureTypes().catch(() => []);
   xt.innerHTML = `<option value="">Choose storage type</option>` + types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
-  xt.value = curType || '';
-  if (xt.value) await onType(curBin);
+  xt.value = e ? e.type : '';
+  if (xt.value) await onType(e ? e.bin : '');
   xt.onchange = () => onType('');
   xb.onchange = () => { xs.disabled = !(xt.value && xb.value); };
   $('#xc').onclick = () => form.classList.add('hidden');
@@ -386,16 +389,18 @@ async function onType(selectBin) {
 }
 
 async function saveExtend() {
-  const t = $('#xt').value, b = $('#xb').value, code = st.cur.material.code;
+  const t = $('#xt').value, b = $('#xb').value, e = st.extEdit;
   if (!t || !b) return toast('Choose storage type and bin', true);
   busy(true);
-  const r = await call('extendMaterial', st.user, code, t, b).catch(e => ({ ok:false, msg:e.message }));
+  const r = e
+    ? await call('updateExtension', st.user, e.id, t, b).catch(err => ({ ok:false, msg:err.message }))
+    : await call('addExtension', st.user, st.cur.material.code, t, b).catch(err => ({ ok:false, msg:err.message }));
   busy(false);
   if (!r.ok) return toast(r.msg, true);
-  st.cur = { ok:true, material: r.material, check: r.check, alreadyChecked:true };
+  st.cur = { ok:true, material: r.material, check: r.check, extensions: r.extensions, alreadyChecked:true };
   showMaterial(st.cur);
-  $('#xnote').innerHTML = `<div class="notice-ok">✔  Material changed to ${esc(t)} · Bin ${esc(b)}</div>`;
-  feed(`✔  ${code} extended to ${t} · ${b}.`, 'ok');
+  $('#xnote').innerHTML = `<div class="notice-ok">✔  ${e ? 'Extended location changed to' : 'Extended location added:'} ${esc(t)} · Bin ${esc(b)}</div>`;
+  feed(`✔  ${r.material.code} ${e ? 'extended location changed' : 'extended'} to ${t} · ${b}.`, 'ok');
   loadRecent();
   focusScan();
 }
@@ -569,7 +574,7 @@ function recordFilter(r) {
   if (f.zone && r.zone !== f.zone) return false;
   if (f.status && r.status !== f.status) return false;
   if (f.checkedBy && r.checkedBy !== f.checkedBy) return false;
-  if (f.extType && r.extType !== f.extType) return false;
+  if (f.extType && !(r.extTypes || []).includes(f.extType)) return false;
   return true;
 }
 
@@ -589,13 +594,13 @@ function sortRecords(rows) {
 function drawRecords() {
   const d = st.admin.data; if (!d) return;
   const zones = [...new Set(d.records.map(r => r.zone).filter(Boolean))].sort();
-  const extTypes = [...new Set(d.records.map(r => r.extType).filter(Boolean))].sort();
+  const extTypes = [...new Set(d.records.flatMap(r => r.extTypes || []).filter(Boolean))].sort();
   const users = [...new Set(d.records.map(r => r.checkedBy).filter(Boolean))].sort();
   const f = st.admin.filters;
   const rows = sortRecords(d.records.filter(recordFilter));
   const sel = (k, label, list) => `<label>${label}<select data-f="${k}"><option value="">All</option>${list.map(v => `<option value="${esc(v)}" ${f[k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
   $('#adm').innerHTML = `<div class="card">
-    <div class="card-h"><div><h3>All materials</h3><div class="sub">Click a row to correct its extended location</div></div><span class="count-badge">${fmtNum(rows.length)} of ${fmtNum(d.records.length)}</span></div>
+    <div class="card-h"><div><h3>All materials</h3><div class="sub">Click a row to view, change, add or remove its extended locations</div></div><span class="count-badge">${fmtNum(rows.length)} of ${fmtNum(d.records.length)}</span></div>
     <div class="filters">
       <label>Search<input id="q" value="${esc(f.q || '')}" placeholder="Code, description or EAN"></label>
       ${sel('zone','Real zone', zones)}
@@ -622,25 +627,71 @@ document.addEventListener('click', e => {
 async function editRecord(code) {
   const r = st.admin.data.records.find(x => x.code === code); if (!r) return;
   const types = await ensureTypes().catch(() => []);
-  const html = `<h3>Correct extended location</h3>
+  const exts = r.exts || [];
+  const list = exts.length ? exts.map(e => `
+    <div class="rec" style="margin-bottom:8px">
+      <div><div class="code">${esc(e.type)} · ${esc(e.bin)}</div>
+        <div class="d">Added by ${esc(e.addedBy)} · ${esc(e.addedAt)}${e.changedBy ? ` · Changed by ${esc(e.changedBy)} · ${esc(e.changedAt)}` : ''}</div></div>
+      <div style="display:flex;gap:6px">
+        <button class="ghost" data-a="edit" data-id="${esc(e.id)}">Change</button>
+        <button class="danger" data-a="remove" data-id="${esc(e.id)}">Remove</button>
+      </div>
+    </div>`).join('') : '<p class="muted">No extended locations yet.</p>';
+  $('#mtext').innerHTML = `<h3>Extended locations</h3>
     <p><b>${esc(r.code)}</b> · ${esc(r.desc)}</p>
     <p class="muted">Real location: ${esc(r.zone)} · ${esc(r.bin)}</p>
-    <label>Extended storage type<select id="ex_t"><option value="">— clear extension —</option>${types.map(t => `<option value="${esc(t)}" ${t === r.extType ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-    <label>Extended storage bin<select id="ex_b"><option value="">—</option></select></label>`;
-  const pending = ask(html, 'Save correction', 'Cancel');
-  const fillBins = async (sel) => {
-    const t = $('#ex_t').value;
-    const bins = t ? await call('getBinsByType', t).catch(() => []) : [];
-    $('#ex_b').innerHTML = `<option value="">—</option>` + bins.map(b => `<option value="${esc(b.bin)}" ${b.bin === sel ? 'selected' : ''}>${esc(b.bin)} · ${esc(b.binType)}</option>`).join('');
+    ${list}<div id="admx"></div>`;
+  $('#mbtns').innerHTML = `<button class="ghost" id="mno">Close</button><button id="madd">+ Add extended location</button>`;
+  $('#modal').classList.remove('hidden');
+  const done = saved => { $('#modal').classList.add('hidden'); if (saved) refreshAdmin(); };
+  $('#mno').onclick = () => done(false);
+  $('#madd').onclick = () => adminExtForm(r, null, types, done);
+  document.querySelectorAll('#mtext [data-a]').forEach(btn => btn.onclick = async () => {
+    const e = exts.find(x => x.id === btn.dataset.id); if (!e) return;
+    if (btn.dataset.a === 'edit') return adminExtForm(r, e, types, done);
+    const yes = await ask(`Remove <b>${esc(e.type)} · ${esc(e.bin)}</b> from ${esc(r.code)}?`, 'Remove', 'Cancel', true);
+    if (!yes) return editRecord(code);
+    busy(true);
+    const res = await call('removeExtension', st.user, e.id).catch(err => ({ ok:false, msg:err.message }));
+    busy(false);
+    toast(res.ok ? 'Extended location removed' : res.msg, !res.ok);
+    done(res.ok);
+  });
+}
+
+function adminExtForm(r, e, types, done) {
+  $('#admx').innerHTML = `<div class="extform" style="margin-top:14px">
+    <div class="lbl" style="font-size:12px;font-weight:800;color:var(--ink-2);letter-spacing:.06em;text-transform:uppercase">${e ? 'Change extended location' : 'Add extended location'}</div>
+    <label>Storage type<select id="ex_t"><option value="">Choose storage type</option>${types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></label>
+    <label>Storage bin<select id="ex_b" disabled><option value="">Choose a storage type first</option></select></label>
+    <div class="actions"><button class="ghost" id="ex_c">Back</button><button class="success" id="ex_s" disabled>${e ? 'Save change' : 'Add location'}</button></div>
+  </div>`;
+  const xt = $('#ex_t'), xb = $('#ex_b'), xs = $('#ex_s');
+  const fill = async sel => {
+    const t = xt.value;
+    xs.disabled = true;
+    if (!t) { xb.disabled = true; xb.innerHTML = `<option value="">Choose a storage type first</option>`; return; }
+    const bins = await call('getBinsByType', t).catch(() => []);
+    xb.disabled = false;
+    xb.innerHTML = `<option value="">Choose storage bin</option>` + bins.map(b => `<option value="${esc(b.bin)}" ${b.bin === sel ? 'selected' : ''}>${esc(b.bin)} · ${esc(b.binType)}</option>`).join('');
+    xs.disabled = !xb.value;
   };
-  setTimeout(() => { fillBins(r.extBin); $('#ex_t').onchange = () => fillBins(''); }, 0);
-  if (!await pending) return;
-  const t = $('#ex_t').value, b = $('#ex_b').value;
-  busy(true);
-  const res = await call('adminSetLocation', st.user, code, t, b).catch(e => ({ ok:false, msg:e.message }));
-  busy(false);
-  toast(res.ok ? 'Correction saved' : res.msg, !res.ok);
-  if (res.ok) refreshAdmin();
+  xt.onchange = () => fill('');
+  xb.onchange = () => { xs.disabled = !xb.value; };
+  $('#ex_c').onclick = () => editRecord(r.code);
+  xs.onclick = async () => {
+    const t = xt.value, b = xb.value;
+    if (!t || !b) return;
+    busy(true);
+    const res = e
+      ? await call('updateExtension', st.user, e.id, t, b).catch(err => ({ ok:false, msg:err.message }))
+      : await call('addExtension', st.user, r.code, t, b).catch(err => ({ ok:false, msg:err.message }));
+    busy(false);
+    if (!res.ok) return toast(res.msg, true);
+    toast('Saved');
+    done(true);
+  };
+  if (e) { xt.value = e.type; fill(e.bin); }
 }
 
 function downloadScreen() {
@@ -654,7 +705,7 @@ function downloadScreen() {
     </div>
     <div class="card" style="display:flex;flex-direction:column;gap:10px;align-items:flex-start">
       <div>${ICON.file}</div><h3>Report (CSV)</h3>
-      <p class="muted" style="margin:0">Material, description, real zone, real bin, extended type, extended bin, status, who checked, when, who last changed, when. Uses the filters on the Records tab. ${fmtNum(count)} rows.</p>
+      <p class="muted" style="margin:0">Material, description, real zone, real bin, extended type and bin (every extended location, separated by |), extended count, status, who checked, when, who last changed, when. Uses the filters on the Records tab. ${fmtNum(count)} rows.</p>
       <button id="csv" class="ghost">Download CSV report</button>
     </div></div>`;
   $('#xl').onclick = async () => {
@@ -663,8 +714,8 @@ function downloadScreen() {
   };
   $('#csv').onclick = () => {
     if (!st.admin.data) return toast('Data not loaded yet', true);
-    const cols = ['code','desc','ean','zone','bin','extType','extBin','status','checkedBy','checkedAt','changedBy','changedAt','changes'];
-    const heads = ['Material','Description','EAN','Real zone','Real bin','Extended type','Extended bin','Status','Checked by','Checked at','Last changed by','Last changed at','Changes'];
+    const cols = ['code','desc','ean','zone','bin','extType','extBin','extCount','status','checkedBy','checkedAt','changedBy','changedAt','changes'];
+    const heads = ['Material','Description','EAN','Real zone','Real bin','Extended type','Extended bin','Extended count','Status','Checked by','Checked at','Last changed by','Last changed at','Changes'];
     const rows = sortRecords(st.admin.data.records.filter(recordFilter));
     const csv = [heads.join(','), ...rows.map(r => cols.map(c => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
     const a = document.createElement('a');
